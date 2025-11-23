@@ -44,6 +44,9 @@ class User(Base):
     onboarding_done = Column(Boolean, default=False, nullable=False)
     created_at = Column(DateTime, default=datetime.utcnow)
 
+    # аватар
+    photo_url = Column(String(500), nullable=True)
+
     # отношения
     preferences = relationship(
         "UserPreference",
@@ -128,27 +131,13 @@ class Subject(Base):
 
 
 class Listing(Base):
-    """
-    Ogłoszenie korepetytora (в будущем можно и для ucznia).
-
-    Используется как источник данных для swipe-ленты (feed).
-    """
-
     __tablename__ = "listings"
 
     id = Column(Integer, primary_key=True, index=True)
-    owner_id = Column(
-        Integer,
-        ForeignKey("users.id", ondelete="CASCADE"),
-        nullable=False,
-        index=True,
-    )
-    subject_id = Column(
-        Integer,
-        ForeignKey("subjects.id", ondelete="RESTRICT"),
-        nullable=False,
-        index=True,
-    )
+    owner_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"),
+                      nullable=False, index=True)
+    subject_id = Column(Integer, ForeignKey("subjects.id", ondelete="RESTRICT"),
+                        nullable=False, index=True)
 
     title = Column(String(200), nullable=False)
     description = Column(String(2000), nullable=False)
@@ -158,6 +147,7 @@ class Listing(Base):
     is_online = Column(Boolean, default=True)
     is_offline = Column(Boolean, default=False)
 
+    # ВАЖНО: имя поля именно hourly_rate
     hourly_rate = Column(Float, nullable=True)
 
     is_published = Column(Boolean, default=True, index=True)
@@ -167,7 +157,6 @@ class Listing(Base):
 
     owner = relationship("User", back_populates="listings")
     subject = relationship("Subject", back_populates="listings")
-
 
 class Swipe(Base):
     """
@@ -210,7 +199,6 @@ class Swipe(Base):
 
 
 class Match(Base):
-
     __tablename__ = "matches"
 
     id = Column(Integer, primary_key=True, index=True)
@@ -251,8 +239,8 @@ class Match(Base):
         order_by="Message.created_at",
     )
 
-class Message(Base):
 
+class Message(Base):
     __tablename__ = "messages"
 
     id = Column(Integer, primary_key=True, index=True)

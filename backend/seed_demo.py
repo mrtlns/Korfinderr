@@ -1,4 +1,3 @@
-# app/seed_demo.py
 """
 Seed demo data for Korfinder.
 
@@ -22,7 +21,7 @@ from app.models import (
     UserPreference,
     Listing,
 )
-from app.security import hash_password  # если у тебя другой модуль — поправь импорт
+from app.security import hash_password
 
 
 def get_or_create_subject(db, name: str) -> Subject:
@@ -95,7 +94,6 @@ def ensure_preferences(
         pref.types = ",".join(types) if types else None
 
     if subjects is not None:
-        # many-to-many: заменим текущий набор предметов
         user.subjects = subjects
 
 
@@ -109,10 +107,9 @@ def create_listing_if_missing(
     city: str | None,
     is_online: bool,
     is_offline: bool,
-    hourly_rate: float | None,
+    hourly_rate: float | None,   # ок
     level: str | None = None,
 ) -> Listing:
-    # простая проверка: есть ли у пользователя объявление по этому предмету с таким же title
     listing = (
         db.query(Listing)
         .filter(
@@ -133,7 +130,7 @@ def create_listing_if_missing(
         city=city,
         is_online=is_online,
         is_offline=is_offline,
-        hourly_rate=hourly_rate,
+        hourly_rate=hourly_rate,  # тоже hourly_rate
         level=level,
         is_published=True,
     )
@@ -153,7 +150,6 @@ def seed():
         subj_english = get_or_create_subject(db, "Język angielski")
         subj_physics = get_or_create_subject(db, "Fizyka")
         subj_it = get_or_create_subject(db, "Informatyka")
-        subjects_all = [subj_math, subj_english, subj_physics, subj_it]
 
         print(">>> Seeding tutors...")
         tutor_anna = get_or_create_user(

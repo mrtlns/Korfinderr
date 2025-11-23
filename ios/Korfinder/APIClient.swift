@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 
 enum APIError: Error, LocalizedError {
     case badResponse
@@ -70,6 +71,28 @@ final class APIClient {
         return d
     }()
 
+    // MARK: - Onboarding
+
+    struct OnboardingReq: Codable {
+        let online: Bool
+        let offline: Bool
+        let group_classes: Bool
+        let city: String?
+        let hourly_rate: Double?
+        let types: [String]?
+        let subjects: [Int]?
+        let photo_url: String?
+    }
+
+    @discardableResult
+    func saveOnboarding(_ r: OnboardingReq) async throws -> Bool {
+        _ = try await request(
+            "api/v1/onboarding",
+            method: "POST",
+            body: r
+        )
+        return true
+    }
 
     static let encoder: JSONEncoder = {
         let e = JSONEncoder()
@@ -270,4 +293,58 @@ final class APIClient {
             )
             return try Self.decoder.decode(MessageRes.self, from: d)
         }
+}
+extension APIClient {
+    struct UploadPhotoRes: Codable {
+        let url: String
+    }
+
+    func uploadProfilePhoto(_ image: UIImage) async throws -> String {
+        guard let imageData = image.jpegData(compressionQuality: 0.85) else {
+            throw APIError.badResponse
+        }
+
+        let boundary = "Boundary-\(UUID().uuidString)"
+        var url = baseURL.appendingPathComponent("api/v1/media/profile/photo")
+
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
+        if let t = authToken {
+            req.setValue("Bearer \(t)", forHTTPHeaderField: "Authorization")
+        }
+
+        var body = Data()
+        let lineBreak = "\r\n"
+
+        // file part
+        body.append("--\(boundary)\(lineBreak)")
+        body.append("Content-Disposition: form-data; name=\"file\"; filename=\"avatar.jpg\"\(lineBreak)")
+        body.append("Content-Type: image/jpeg\(lineBreak)\(lineBreak)")
+        body.append(imageData)
+        body.append(lineBreak)
+
+        body.append("--\(boundary)--\(lineBreak)")
+
+        req.httpBody = body
+
+        let (data, resp) = try await URLSession.shared.data(for: req)
+        guard let http = resp as? HTTPURLResponse,
+              (200...299).contains(http.statusCode) else {
+            throw APIError.http((resp as? HTTPURLResponse)?.statusCode ?? -1,
+                                String(data: data, encoding: .utf8))
+        }
+
+        let parsed = try Self.decoder.decode(UploadPhotoRes.self, from: data)
+        return parsed.url
+    }
+}
+
+// маленький хелпер для Data
+private extension Data {
+    mutating func append(_ string: String) {
+        if let d = string.data(using: .utf8) {
+            append(d)
+        }
+    }
 }

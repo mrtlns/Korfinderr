@@ -1,3 +1,5 @@
+# app/routers/onboarding.py
+
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
@@ -15,9 +17,9 @@ from app.schemas import OnboardingIn
 router = APIRouter()
 
 
-def _upsert_listing_from_profile(user: User, db: Session) -> None:
+def _upsert_listing_from_profile(user: User, db: Session, photo_url: str | None = None) -> None:
     """
-    Для репетитора гарантирует, что есть ровно одно объявление,
+    Для репетитора гарантирует, что есть хотя бы одно объявление,
     и его поля синхронизированы с профилем/преференциями.
     """
     if user.role != UserRole.tutor:
@@ -35,33 +37,32 @@ def _upsert_listing_from_profile(user: User, db: Session) -> None:
     )
 
     if listing is None:
-        listing = Listing(owner_id=user.id)
+        listing = Listing(
+            owner_id=user.id,
+            description=""
+        )
+    elif listing.description is None:
+        listing.description = ""
 
-    # Поля заполняем на основании профиля/преференций
+    listing.title = f"{user.first_name} {user.last_name}"
     listing.subject_id = subject.id if subject else None
-    listing.title = (
-        f"Korepetycje z {subject.name}" if subject else "Korepetycje"
+    listing.level = (
+        pref.types.split(",")[0].strip()
+        if pref and pref.types
+        else None
     )
-    listing.description = listing.description or ""  # пока пустое, будет UI-редактор — дополнишь
-    if pref:
-        listing.city = pref.city
-        listing.is_online = pref.online
-        listing.is_offline = pref.offline
-        listing.hourly_rate = pref.hourly_rate
-    else:
-        listing.city = None
-        listing.is_online = True
-        listing.is_offline = False
-        listing.hourly_rate = None
-
-    listing.level = None
+    listing.hourly_rate = pref.hourly_rate if pref else None
+    listing.city = pref.city if pref else None
+    listing.is_online = pref.online if pref else True
+    listing.is_offline = pref.offline if pref else False
     listing.is_published = True
-    # photo_url оставляем как есть — позже добавим загрузку аватарки
+
+    if photo_url is not None:
+        listing.photo_url = photo_url
 
     db.add(listing)
     db.commit()
     db.refresh(listing)
-
 
 @router.post("/onboarding")
 def save_onboarding(
@@ -69,7 +70,15 @@ def save_onboarding(
     current: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    # preferences
+    """
+    Сохраняет результаты онбординга:
+    - UserPreference (online/offline, city, stawka, types)
+    - предметы пользователя (subjects M2M)
+    - выставляет current.onboarding_done = True
+    - для репетитора создаёт/обновляет одно объявление в listings
+    """
+
+    # ---- preferences ----
     pref = current.preferences or UserPreference(user_id=current.id)
     pref.online = data.online
     pref.offline = data.offline
@@ -77,19 +86,26 @@ def save_onboarding(
     pref.city = data.city
     pref.hourly_rate = data.hourly_rate
     pref.types = ",".join(data.types) if data.types else None
-    db.add(pref)
 
-    # subjects
+    db.add(pref)
+    db.commit()
+    db.refresh(pref)
+
+    # ---- subjects (M2M) ----
     if data.subjects:
-        subjects = db.query(Subject).filter(Subject.id.in_(data.subjects)).all()
+        subjects = (
+            db.query(Subject)
+            .filter(Subject.id.in_(data.subjects))
+            .all()
+        )
         current.subjects = subjects
 
+    # ---- помечаем, что онбординг пройден ----
     current.onboarding_done = True
     db.add(current)
     db.commit()
     db.refresh(current)
 
-    # 🔁 каждый раз после обновления анкеты — синхронизируем объявление
-    _upsert_listing_from_profile(current, db)
+    _upsert_listing_from_profile(current, db, data.photo_url)
 
     return {"ok": True}

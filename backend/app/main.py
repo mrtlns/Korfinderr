@@ -2,6 +2,8 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from app import models 
+
 from app.db import Base, engine
 from app.routers import (
     auth,

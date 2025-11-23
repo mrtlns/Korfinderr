@@ -1,85 +1,81 @@
 from typing import List, Optional
-from sqlalchemy import func, and_
 
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
 from app.db import get_db
 from app.deps import get_current_user
-from app.models import User, UserRole, Listing
+from app.models import User, UserRole
 from app.schemas import ListingOut
 
 router = APIRouter()
 
 
-def _to_listing_out(entity: Listing) -> ListingOut:
-    owner = entity.owner
-    subject = entity.subject
+def _user_to_listing(user: User) -> ListingOut:
+    """
+    Buduje kartę (ListingOut) na podstawie profilu użytkownika.
+    Jedna karta = jeden użytkownik (bez osobnych ogłoszeń).
+    """
+    pref = user.preferences
+
+    # pierwszy przedmiot z listy (jeśli jest)
+    subject_name: Optional[str] = None
+    if user.subjects:
+        subject_name = user.subjects[0].name
+
+    # prosty poziom – pierwszy typ z "types" w preferencjach
+    level: Optional[str] = None
+    if pref and pref.types:
+        level = pref.types.split(",")[0].strip() or None
+
+    full_name = f"{user.first_name} {user.last_name}"
+
     return ListingOut(
-        id=entity.id,
-        tutor_id=owner.id if owner else None,
-        title=entity.title,
-        description=entity.description,
-        subject=subject.name if subject else None,
-        level=entity.level,
-        price_per_hour=entity.hourly_rate,
-        city=entity.city,
-        is_published=entity.is_published,
-        created_at=entity.created_at,
-        photo_url=entity.photo_url,
-        role=owner.role.value if owner and owner.role else None,
+        id=user.id,                 # pseudo-id ogłoszenia = id użytkownika
+        tutor_id=user.id,          # w iOS używamy tego jako target_user_id
+        title=full_name,           # w karcie pokażemy imię + nazwisko
+        description=None,          # na razie bez osobnego opisu z preferencji
+        subject=subject_name,
+        level=level,
+        price_per_hour=pref.hourly_rate if pref else None,
+        city=pref.city if pref else None,
+        is_published=True,
+        created_at=user.created_at,
+        photo_url=None,
+        role=user.role.value,
     )
 
 
 @router.get("/feed", response_model=List[ListingOut])
-def feed(
-    current_user: User = Depends(get_current_user),
-    exclude_ids: Optional[str] = Query(default=None, description="1,2,3"),
-    limit: int = 20,
+def get_feed(
+    *,
+    limit: int = Query(20, ge=1, le=100),
+    again: bool = False,  # na razie ignorujemy, logika "odśwież" jest po stronie iOS
     db: Session = Depends(get_db),
-):
-    # Базовый запрос: опубликованные объявления, не свои
-    base_q = (
-        db.query(Listing)
-        .join(User, Listing.owner_id == User.id)
-        .filter(Listing.is_published == True)  # noqa: E712
-        .filter(Listing.owner_id != current_user.id)
-    )
+    current: User = Depends(get_current_user),
+) -> List[ListingOut]:
+    """
+    Zwraca karty profili do swipe'a:
 
-    # student видит только tutorów, tutor — только uczniów
-    if current_user.role == UserRole.student:
-        base_q = base_q.filter(User.role == UserRole.tutor)
-    else:
-        base_q = base_q.filter(User.role == UserRole.student)
+    - student widzi TYLKO korepetytorów,
+    - korepetytor widzi TYLKO uczniów,
+    - jedna karta = jeden użytkownik (bez duplikatów ogłoszeń).
+    """
 
-    # исключаем уже просмотренные
-    if exclude_ids:
-        ex = {int(x) for x in exclude_ids.split(",") if x.strip().isdigit()}
-        if ex:
-            base_q = base_q.filter(~Listing.id.in_(ex))
-
-    # ⚠️ ВАЖНО: берём по ОДНОМУ объявлению на владельца (самое свежее)
-    subq = (
-        base_q.with_entities(
-            Listing.owner_id,
-            func.max(Listing.created_at).label("max_created_at"),
-        )
-        .group_by(Listing.owner_id)
-        .subquery()
+    # kogo szukamy – zawsze „druga strona”
+    target_role = (
+        UserRole.tutor if current.role == UserRole.student else UserRole.student
     )
 
     q = (
-        db.query(Listing)
-        .join(
-            subq,
-            and_(
-                Listing.owner_id == subq.c.owner_id,
-                Listing.created_at == subq.c.max_created_at,
-            ),
+        db.query(User)
+        .filter(
+            User.role == target_role,
+            User.onboarding_done.is_(True),   # tylko użytkownicy po onboardingu
         )
-        .order_by(Listing.created_at.desc())
+        .order_by(User.created_at.desc())
         .limit(max(1, min(limit, 100)))
     )
 
-    listings = q.all()
-    return [_to_listing_out(l) for l in listings]
+    users = q.all()
+    return [_user_to_listing(u) for u in users]

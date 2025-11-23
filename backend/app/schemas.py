@@ -3,23 +3,13 @@ from typing import List, Optional, Literal
 
 from pydantic import BaseModel, EmailStr, AnyUrl
 
-
-# базовый класс для ORM-объектов
 class ORMBase(BaseModel):
     class Config:
         orm_mode = True
 
-
-# ---------- Subjects ----------
-
-
 class SubjectOut(ORMBase):
     id: int
     name: str
-
-
-# ---------- Auth ----------
-
 
 class RegisterIn(BaseModel):
     first_name: str
@@ -28,16 +18,13 @@ class RegisterIn(BaseModel):
     role: Literal["student", "tutor"]
     password: str
 
-
 class LoginIn(BaseModel):
     email: EmailStr
     password: str
 
-
 class AuthOut(BaseModel):
     token: str
     new_user: Optional[bool] = None
-
 
 class UserOut(ORMBase):
     id: int
@@ -57,10 +44,9 @@ class OnboardingIn(BaseModel):
     group_classes: bool = False
     city: Optional[str] = None
     hourly_rate: Optional[float] = None
-    # свободный список типа "matura", "egzamin", ...
     types: Optional[List[str]] = None
-    # список id предметов (Subject.id)
     subjects: Optional[List[int]] = None
+    photo_url: Optional[str] = None
 
 
 # ---------- Listings / Feed ----------
