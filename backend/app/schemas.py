@@ -55,9 +55,7 @@ class OnboardingIn(BaseModel):
 class ListingOut(ORMBase):
     """
     Форма, в которой карточка отдаётся во feed и в iOS.
-    Названия полей в snake_case -> в Swift через .convertFromSnakeCase
     """
-
     id: int
     tutor_id: Optional[int] = None
 
@@ -72,8 +70,17 @@ class ListingOut(ORMBase):
     is_published: Optional[bool] = None
     created_at: Optional[datetime] = None
 
-    photo_url: Optional[AnyUrl] = None
+    photo_url: Optional[str] = None 
+    
     role: Optional[str] = None
+
+
+class ListingCreate(BaseModel):
+
+    photo_url: Optional[str] = None 
+
+class ListingUpdate(BaseModel):
+    photo_url: Optional[str] = None
 
 
 class ListingCreate(BaseModel):

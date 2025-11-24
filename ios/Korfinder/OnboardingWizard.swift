@@ -1,20 +1,30 @@
 import SwiftUI
 import UIKit
+import PhotosUI
 
 struct OnboardingWizard: View {
     @EnvironmentObject var app: AppState
     
+    // Данные формы
     @State private var subjects: [APIClient.SubjectRes] = []
     @State private var selectedSubjectIDs = Set<Int>()
     @State private var online = true
     @State private var group  = false
     @State private var city = ""
-    @State private var rate = ""              // tylko dla tutor
-    @State private var photoUrl = ""          // NOWE: link do zdjęcia
-    @State private var expYears = 0           // пока только в UI
+    @State private var rate = ""
+    @State private var photoUrl = ""
+    @State private var expYears = 0
     
+    // Фото пикер
+    @State private var selectedItem: PhotosPickerItem? = nil
+    @State private var avatarImage: Image? = nil
+    
+    // Навигация
     @State private var step = 0
     private var totalSteps: Int { app.role == .tutor ? 4 : 3 }
+    
+    // ВАЖНО: Перенес переменную сюда, чтобы компилятор ее видел
+    private var isLastStep: Bool { step == totalSteps - 1 }
     
     @State private var isBusy = false
     @State private var errorText: String?
@@ -28,6 +38,7 @@ struct OnboardingWizard: View {
                     .padding(.top, 8)
                 
                 if isLastStep {
+                    // Финальный экран
                     VStack {
                         Spacer(minLength: 0)
                         stepSummary
@@ -36,6 +47,7 @@ struct OnboardingWizard: View {
                     .padding(.horizontal, 18)
                     .padding(.bottom, 10)
                 } else {
+                    // Шаги
                     ScrollView(.vertical, showsIndicators: false) {
                         VStack(spacing: 14) {
                             switch step {
@@ -50,17 +62,21 @@ struct OnboardingWizard: View {
                     }
                 }
                 
-                if isLastStep {
-                    Spacer(minLength: 0)
-                }
+                if isLastStep { Spacer(minLength: 0) }
                 
+                // Кнопки навигации
                 HStack(spacing: 12) {
                     KorSecondaryButton("Wstecz", disabled: step == 0) {
                         withAnimation(.easeInOut) { step = max(0, step-1) }
                     }
-                    KorPrimaryButton(step == totalSteps-1 ? "Zapisz" : "Dalej") {
-                        withAnimation(.easeInOut) {
-                            if step < totalSteps-1 { step += 1 } else { submit() }
+                    
+                    if isLastStep {
+                        KorPrimaryButton("Zapisz", action: submit)
+                            .disabled(isBusy)
+                            .opacity(isBusy ? 0.7 : 1.0)
+                    } else {
+                        KorPrimaryButton("Dalej") {
+                            withAnimation(.easeInOut) { step += 1 }
                         }
                     }
                 }
@@ -71,14 +87,12 @@ struct OnboardingWizard: View {
         .toolbar(.hidden, for: .navigationBar)
     }
     
-    // MARK: — Экраны шагов
-    
-    private var isLastStep: Bool { step == totalSteps - 1 }
+    // MARK: - Steps Views
     
     private var stepSubjects: some View {
         KorCard {
             VStack(alignment: .leading, spacing: 12) {
-                Text("Jakich przedmiotów uczysz?")
+                Text("Jakich przedmiotów " + (app.role == .tutor ? "uczysz?" : "szukasz?"))
                     .font(.title2.weight(.bold))
                     .foregroundStyle(.white)
                 
@@ -96,10 +110,7 @@ struct OnboardingWizard: View {
                     }
                     .padding(.top, 4)
                 }
-                
-                if let e = errorText {
-                    Text(e).font(.footnote).foregroundStyle(.red)
-                }
+                if let e = errorText { Text(e).font(.footnote).foregroundStyle(.red) }
             }
         }
     }
@@ -107,17 +118,9 @@ struct OnboardingWizard: View {
     private var stepFormat: some View {
         KorCard {
             VStack(alignment: .leading, spacing: 16) {
-                Text("Format zajęć")
-                    .font(.title2.bold())
-                    .foregroundStyle(.white)
-                
-                Toggle("Zajęcia online", isOn: $online)
-                    .tint(.green)
-                    .foregroundStyle(.white)
-                
-                Toggle("Zajęcia grupowe", isOn: $group)
-                    .tint(.green)
-                    .foregroundStyle(.white)
+                Text("Format zajęć").font(.title2.bold()).foregroundStyle(.white)
+                Toggle("Zajęcia online", isOn: $online).tint(.green).foregroundStyle(.white)
+                Toggle("Zajęcia grupowe", isOn: $group).tint(.green).foregroundStyle(.white)
             }
         }
     }
@@ -125,20 +128,61 @@ struct OnboardingWizard: View {
     private var stepDetails: some View {
         KorCard {
             VStack(alignment: .leading, spacing: 12) {
-                Text("Szczegóły (korepetytor)")
+                Text("Twój profil")
                     .font(.title3.bold())
                     .foregroundStyle(.white)
                 
-                KorTextField("Miasto", text: $city)
-                KorTextField("Stawka (PLN/h)", text: $rate, keyboard: .numberPad)
-                KorTextField("Link do zdjęcia (opcjonalnie)", text: $photoUrl)   // NOWE
+                // Фото пикер
+                VStack {
+                    if let avatarImage {
+                        avatarImage
+                            .resizable()
+                            .scaledToFill()
+                            .frame(width: 100, height: 100)
+                            .clipShape(Circle())
+                            .overlay(Circle().stroke(Color.white, lineWidth: 2))
+                    } else {
+                        Circle()
+                            .fill(.white.opacity(0.2))
+                            .frame(width: 100, height: 100)
+                            .overlay(Image(systemName: "camera.fill").foregroundStyle(.white))
+                    }
+                    
+                    PhotosPicker(selection: $selectedItem, matching: .images) {
+                        Text(avatarImage == nil ? "Dodaj zdjęcie" : "Zmień zdjęcie")
+                            .font(.callout)
+                            .foregroundStyle(.cyan)
+                            .padding(.top, 4)
+                    }
+                    .onChange(of: selectedItem) { newItem in
+                        Task {
+                            if let data = try? await newItem?.loadTransferable(type: Data.self),
+                               let uiImage = UIImage(data: data) {
+                                await MainActor.run { self.avatarImage = Image(uiImage: uiImage) }
+                                
+                                do {
+                                    let url = try await APIClient.shared.uploadProfilePhoto(uiImage)
+                                    await MainActor.run { self.photoUrl = url }
+                                    print("Photo OK: \(url)")
+                                } catch {
+                                    print("Photo Fail: \(error)")
+                                }
+                            }
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity)
                 
-                HStack {
-                    Text("Doświadczenie: \(expYears) lat")
-                        .foregroundStyle(.white)
-                    Spacer()
-                    KorIconButton("-", action: { expYears = max(0, expYears-1) })
-                    KorIconButton("+", action: { expYears += 1 })
+                KorTextField("Miasto", text: $city)
+                
+                if app.role == .tutor {
+                    KorTextField("Stawka (PLN/h)", text: $rate, keyboard: .numberPad)
+                    HStack {
+                        Text("Doświadczenie: \(expYears) lat").foregroundStyle(.white)
+                        Spacer()
+                        KorIconButton("-", action: { expYears = max(0, expYears-1) })
+                        KorIconButton("+", action: { expYears += 1 })
+                    }
                 }
             }
         }
@@ -147,51 +191,28 @@ struct OnboardingWizard: View {
     private var stepSummary: some View {
         KorCard {
             VStack(alignment: .leading, spacing: 12) {
-                Text("Podsumowanie")
-                    .font(.title.bold())
-                    .foregroundStyle(.white)
-                    .padding(.bottom, 6)
-                
-                SummaryRow(icon: "book.fill",
-                           label: "Przedmioty",
-                           value: summarySubjects)
-                
-                SummaryRow(icon: "laptopcomputer.and.iphone",
-                           label: "Format",
-                           value: online ? "Online" : "Offline")
-                
-                SummaryRow(icon: "person.3.fill",
-                           label: "Grupy",
-                           value: group ? "nie" : "tak")
-                
+                Text("Podsumowanie").font(.title.bold()).foregroundStyle(.white).padding(.bottom, 6)
+                SummaryRow(icon: "book.fill", label: "Przedmioty", value: summarySubjects)
+                SummaryRow(icon: "laptopcomputer.and.iphone", label: "Format", value: online ? "Online" : "Offline")
+                SummaryRow(icon: "person.3.fill", label: "Grupy", value: group ? "tak" : "nie")
                 if app.role == .tutor {
-                    SummaryRow(icon: "banknote.fill",
-                               label: "Stawka",
-                               value: "\(rate) PLN")
-                    SummaryRow(icon: "mappin.and.ellipse",
-                               label: "Miasto",
-                               value: city)
-                    
-                    if !photoUrl.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                        SummaryRow(icon: "photo",
-                                   label: "Zdjęcie",
-                                   value: photoUrl)
-                    }
+                    SummaryRow(icon: "banknote.fill", label: "Stawka", value: "\(rate) PLN")
+                }
+                if !city.isEmpty {
+                    SummaryRow(icon: "mappin.and.ellipse", label: "Miasto", value: city)
+                }
+                if !photoUrl.isEmpty {
+                    SummaryRow(icon: "photo", label: "Zdjęcie", value: "Dodano")
                 }
             }
             .padding(.horizontal, 4)
         }
-        .frame(maxWidth: 560)
-        .shadow(color: KorColor.brand.opacity(0.35), radius: 22, y: 16)
-        .padding(.vertical, 20)
     }
     
-    // MARK: — Helpers
+    // MARK: - Actions & Helpers
     
     private var summarySubjects: String {
-        subjects.filter { selectedSubjectIDs.contains($0.id) }
-            .map(\.name)
-            .joined(separator: ", ")
+        subjects.filter { selectedSubjectIDs.contains($0.id) }.map(\.name).joined(separator: ", ")
     }
     
     private func loadSubjects() async {
@@ -205,35 +226,21 @@ struct OnboardingWizard: View {
     
     private func submit() {
         guard !isBusy else { return }
-        isBusy = true
         Haptics.tap()
+        isBusy = true
         
-        // 1) локальные prefs
-        let ud = UserDefaults.standard
-        ud.set(Array(selectedSubjectIDs), forKey: "prefs.subjects")
-        ud.set(online, forKey: "prefs.online")
-        ud.set(!online, forKey: "prefs.offline")
-        ud.set(group ? ["group"] : [], forKey: "prefs.types")
-        ud.set(city.isEmpty ? nil : city, forKey: "prefs.city")
-        if let r = Double(rate.replacingOccurrences(of: ",", with: ".")) {
-            ud.set(r, forKey: "prefs.rate")
-        } else {
-            ud.removeObject(forKey: "prefs.rate")
-        }
-        
-        // 2) запрос на бэк
+        // Данные
         let api = APIClient.shared
         let subjectsArray = Array(selectedSubjectIDs)
         let offline = !online
         let rateValue = Double(rate.replacingOccurrences(of: ",", with: "."))
-        
         let typesValue: [String]? = group ? ["group"] : nil
         let cityValue = city.isEmpty ? nil : city
-        let photoValue = photoUrl
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        let photoField: String? = photoValue.isEmpty ? nil : photoValue
+        let pVal = photoUrl.trimmingCharacters(in: .whitespacesAndNewlines)
+        let photoField = pVal.isEmpty ? nil : pVal
         
-        Task {
+        // Запускаем Task чисто, без вложенности, которая путала компилятор
+        Task { @MainActor in
             do {
                 let req = APIClient.OnboardingReq(
                     online: online,
@@ -243,28 +250,20 @@ struct OnboardingWizard: View {
                     hourly_rate: rateValue,
                     types: typesValue,
                     subjects: subjectsArray.isEmpty ? nil : subjectsArray,
-                    photo_url: photoField          // <<< ВАЖНО: новое поле
+                    photo_url: photoField
                 )
                 
-                try await api.saveOnboarding(req)
+                _ = try await api.saveOnboarding(req)
                 
-                await MainActor.run {
-                    withAnimation(.easeInOut) {
-                        app.finishOnboarding()
-                    }
-                    errorText = nil
-                    isBusy = false
+                withAnimation(.easeInOut) {
+                    app.finishOnboarding()
                 }
             } catch {
-                await MainActor.run {
-                    errorText = mapFriendly(error).errorDescription
-                    isBusy = false
-                }
+                errorText = mapFriendly(error).errorDescription
             }
+            isBusy = false
         }
     }
-    
-    // ---- Cтандартные «стеклянные» компоненты ----
     
     private struct KorCard<Content: View>: View {
         @ViewBuilder var content: Content

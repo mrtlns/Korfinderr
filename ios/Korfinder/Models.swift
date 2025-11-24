@@ -9,14 +9,29 @@ struct ListingOut: Identifiable, Codable {
     let level: String?
     let pricePerHour: Double?
     let city: String?
-    let isPublished: Bool?      // 👈 теперь Optional
-    let createdAt: Date?        // 👈 тоже Optional
+    let isPublished: Bool?
+    let createdAt: Date?
     let photoUrl: String?
     let role: String?
 
-    // 👇 совместимость со старым UI (SwipeCardView, SwipeDeckView, ListingCard)
+    // MARK: - Helpers (Восстанавливаем пропавшие свойства)
+    
+    var isTutor: Bool { role == "tutor" }
+    
+    var isStudent: Bool { role == "student" }
+    
+    var roleDisplay: String? {
+        switch role {
+        case "tutor": return "Korepetytor"
+        case "student": return "Uczeń"
+        default: return nil
+        }
+    }
+
+    // Совместимость имен (чтобы старый UI не ломался)
     var tutor_id: Int? { tutorId }
     var price_per_hour: Double? { pricePerHour }
+    
     var photoURL: URL? {
         guard let s = photoUrl, !s.isEmpty else { return nil }
         return URL(string: s)
